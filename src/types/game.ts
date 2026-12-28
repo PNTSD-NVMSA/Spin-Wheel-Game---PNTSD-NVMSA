@@ -32,6 +32,7 @@ export interface ChallengeItem {
   title: string;
   description: string;
   participantPrompt: string;
+  answer?: string;
   evaluationCriteria?: string;
   sampleAnswer?: string;
   isSample: boolean;
@@ -39,7 +40,7 @@ export interface ChallengeItem {
 
 export interface SecondChanceOption {
   id: string;
-  actionType: 'spin_again' | 'retry_previous' | 'random_challenge';
+  actionType: 'spin_again' | 'retry_previous' | 'random_challenge' | 'choose_office';
   title: string;
   description: string;
   buttonLabel: string;

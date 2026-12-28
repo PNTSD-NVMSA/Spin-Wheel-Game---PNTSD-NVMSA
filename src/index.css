@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Alexandria", "Cairo", system-ui, -apple-system, sans-serif;
-  --font-sans: "Cairo", system-ui, -apple-system, sans-serif;
+  --font-display: "Alexandria", "Cairo", "Segoe UI", Tahoma, Arial, system-ui, -apple-system, sans-serif;
+  --font-sans: "Cairo", "Segoe UI", Tahoma, Arial, system-ui, -apple-system, sans-serif;
   --color-nvmsa: #52509c;
   --color-nvmsa-dark: #413f82;
   --color-nvmsa-darker: #33316b;

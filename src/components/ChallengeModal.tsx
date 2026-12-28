@@ -11,16 +11,18 @@ import {
   RotateCcw,
   Zap,
 } from 'lucide-react';
-import { OFFICE_META } from '../data/categories';
-import type { CategoryId, SpinResultPayload } from '../types/game';
+import { OFFICE_META, OFFICES } from '../data/categories';
+import type { CategoryId, OfficeId, SpinResultPayload } from '../types/game';
 
 interface ChallengeModalProps {
   result: SpinResultPayload;
   onSpinAgain: () => void;
   onEndGame: () => void;
   onSecondChanceAction: (
-    actionType: 'spin_again' | 'retry_previous' | 'random_challenge'
+    actionType: 'spin_again' | 'retry_previous' | 'random_challenge' | 'choose_office',
+    optionId?: string
   ) => void;
+  onChooseOfficeChallenge: (office: OfficeId) => void;
 }
 
 function CategoryIcon({
@@ -51,6 +53,7 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
   onSpinAgain,
   onEndGame,
   onSecondChanceAction,
+  onChooseOfficeChallenge,
 }) => {
   const [showCriteria, setShowCriteria] = useState(false);
   const { category } = result;
@@ -106,11 +109,13 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
           {/* 1. Standard Challenge View (Question / Challenge / Sentence / Idea) */}
           {result.kind === 'challenge' && (
             <div className="flex flex-col gap-4">
-              {/* Clean unboxed office & sample metadata */}
+              {/* Clean unboxed official office metadata */}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-[#65639E]">
                 <span className="font-bold text-[#52509C]">
                   {OFFICE_META[result.challenge.office].label}
                 </span>
+                <span aria-hidden="true">·</span>
+                <span>{OFFICE_META[result.challenge.office].arabicName}</span>
                 {result.challenge.isSample && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -144,8 +149,9 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
                 <span>{result.challenge.participantPrompt}</span>
               </div>
 
-              {/* Optional toggleable evaluation criteria / sample answer for organizers */}
-              {(result.challenge.evaluationCriteria ||
+              {/* Optional toggleable answer / evaluation criteria / sample answer for organizers */}
+              {(result.challenge.answer ||
+                result.challenge.evaluationCriteria ||
                 result.challenge.sampleAnswer) && (
                 <div className="border-t border-[#D7D6EB] pt-3">
                   <button
@@ -154,9 +160,11 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
                     className="inline-flex items-center gap-1.5 text-xs font-bold text-[#52509C] transition hover:text-[#413F82] sm:text-sm"
                   >
                     <span>
-                      {result.challenge.sampleAnswer
-                        ? 'عرض مثال مقترح للمنظم'
-                        : 'عرض معيار التقييم للمنظم'}
+                      {result.challenge.answer
+                        ? 'عرض الإجابة للمنظم'
+                        : result.challenge.sampleAnswer
+                          ? 'عرض مثال مقترح للمنظم'
+                          : 'عرض معيار التقييم للمنظم'}
                     </span>
                     {showCriteria ? (
                       <ChevronUp className="h-4 w-4" />
@@ -165,8 +173,9 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
                     )}
                   </button>
                   {showCriteria && (
-                    <p className="mt-2 rounded-xl bg-[#EFEEF8] px-3.5 py-2.5 text-xs leading-relaxed text-[#3C3A5C] sm:text-sm">
-                      {result.challenge.sampleAnswer ??
+                    <p className="mt-2 rounded-xl bg-[#EFEEF8] px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-[#1F1E38] sm:text-sm">
+                      {result.challenge.answer ??
+                        result.challenge.sampleAnswer ??
                         result.challenge.evaluationCriteria}
                     </p>
                   )}
@@ -202,18 +211,36 @@ export const ChallengeModal: React.FC<ChallengeModalProps> = ({
               <p className="mt-2 max-w-sm text-sm leading-relaxed text-[#4B4970] sm:text-base">
                 {result.option.description}
               </p>
-              <button
-                type="button"
-                onClick={() => onSecondChanceAction(result.option.actionType)}
-                className="mt-5 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#52509C] px-7 py-3 font-display text-sm font-bold text-white shadow-[0_8px_20px_rgba(82,80,156,0.3)] transition hover:bg-[#413F82] active:scale-[0.98] sm:text-base"
-              >
-                {result.option.actionType === 'retry_previous' ? (
-                  <RotateCcw className="h-5 w-5" />
-                ) : (
-                  <RefreshCw className="h-5 w-5" />
-                )}
-                <span>{result.option.buttonLabel}</span>
-              </button>
+              {result.option.actionType === 'choose_office' ? (
+                <div className="mt-5 grid w-full max-w-sm grid-cols-1 gap-2.5">
+                  {OFFICES.map((office) => (
+                    <button
+                      key={office}
+                      type="button"
+                      onClick={() => onChooseOfficeChallenge(office)}
+                      className="flex min-h-[48px] w-full items-center justify-between rounded-2xl bg-[#52509C] px-5 py-3 text-right font-display text-sm font-bold text-white shadow-[0_6px_16px_rgba(82,80,156,0.22)] transition hover:bg-[#413F82] active:scale-[0.98]"
+                    >
+                      <span>{OFFICE_META[office].arabicName}</span>
+                      <span className="tabular-nums text-white/85">{office}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSecondChanceAction(result.option.actionType, result.option.id)
+                  }
+                  className="mt-5 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#52509C] px-7 py-3 font-display text-sm font-bold text-white shadow-[0_8px_20px_rgba(82,80,156,0.3)] transition hover:bg-[#413F82] active:scale-[0.98] sm:text-base"
+                >
+                  {result.option.actionType === 'retry_previous' ? (
+                    <RotateCcw className="h-5 w-5" />
+                  ) : (
+                    <RefreshCw className="h-5 w-5" />
+                  )}
+                  <span>{result.option.buttonLabel}</span>
+                </button>
+              )}
             </div>
           )}
 

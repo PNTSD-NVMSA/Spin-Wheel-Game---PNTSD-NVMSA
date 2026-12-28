@@ -9,7 +9,9 @@ import {
 import {
   getAllChallenges,
   getChallengesForCategory,
+  getChallengesForOffice,
   PRIZE_OUTCOMES,
+  SAMPLE_CHALLENGES_BY_OFFICE,
   SECOND_CHANCE_OPTIONS,
 } from './data/challenges';
 import type {
@@ -27,6 +29,15 @@ import {
   getSliceIndexAtRotation,
 } from './utils/wheelMath';
 import { soundEngine } from './utils/sound';
+import {
+  loadPersistedValue,
+  readSyncFallback,
+  savePersistedValue,
+  STORAGE_KEYS,
+  type PersistedChallengeBank,
+  type PersistedPreferences,
+  type PersistedSession,
+} from './utils/storage';
 import { useViewport } from './hooks/useViewport';
 import { WheelSVG } from './components/WheelSVG';
 import { NvmsaLogo } from './components/NvmsaLogo';
@@ -34,8 +45,14 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { ChallengeModal } from './components/ChallengeModal';
 import { SessionSummary } from './components/SessionSummary';
 import { ConfettiCanvas } from './components/ConfettiCanvas';
+import { NetworkStatusBadge } from './components/NetworkStatusBadge';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { SWUpdateToast } from './components/SWUpdateToast';
 
 const REVEAL_DELAY_MS = 520;
+const MAX_PRIZE_PER_SESSION = 1;
+const MAX_SECOND_CHANCE_PER_SESSION = 2;
+const CHALLENGE_BANK_VERSION = 'nvmsa-day-2026-v1';
 
 export default function App() {
   const { isLandscape, isShortViewport } = useViewport();
@@ -45,15 +62,21 @@ export default function App() {
   const [flapperAngle, setFlapperAngle] = useState<number>(0);
   const [isSpinning, setIsSpinning] = useState<boolean>(false);
   const [highlightSliceIndex, setHighlightSliceIndex] = useState<number | null>(null);
-  const [muted, setMuted] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(() => {
+    const prefs = readSyncFallback<PersistedPreferences>(STORAGE_KEYS.PREFERENCES);
+    const initialMuted = prefs?.muted ?? false;
+    soundEngine.setMuted(initialMuted);
+    return initialMuted;
+  });
 
   const [activeResult, setActiveResult] = useState<SpinResultPayload | null>(null);
   const [showConfetti, setShowConfetti] = useState<boolean>(false);
 
-  // Session progression tracking
+  // Session progression tracking (hydrated from IndexedDB on mount)
   const [usedChallengeIds, setUsedChallengeIds] = useState<string[]>([]);
   const [history, setHistory] = useState<SpinHistoryEntry[]>([]);
   const [lastChallenge, setLastChallenge] = useState<ChallengeItem | null>(null);
+  const [storageReady, setStorageReady] = useState<boolean>(false);
 
   // Refs for smooth animation loop without stale closures
   const rotationRef = useRef<number>(0);
@@ -62,6 +85,96 @@ export default function App() {
   const flapperAngleRef = useRef<number>(0);
   const lastPegRef = useRef<number>(0);
   const isMountedRef = useRef<boolean>(true);
+  const historyRef = useRef<SpinHistoryEntry[]>([]);
+
+  useEffect(() => {
+    historyRef.current = history;
+  }, [history]);
+
+  // Hydrate persisted preferences & active session from IndexedDB and snapshot local challenge bank
+  useEffect(() => {
+    let active = true;
+
+    async function hydrateAndSeedOfflineStore() {
+      const [savedPrefs, savedSession] = await Promise.all([
+        loadPersistedValue<PersistedPreferences>(STORAGE_KEYS.PREFERENCES),
+        loadPersistedValue<PersistedSession>(STORAGE_KEYS.SESSION),
+      ]);
+
+      if (!active) return;
+
+      if (savedPrefs && typeof savedPrefs.muted === 'boolean') {
+        setMuted(savedPrefs.muted);
+        soundEngine.setMuted(savedPrefs.muted);
+      }
+
+      if (savedSession) {
+        if (
+          savedSession.screen === 'WELCOME' ||
+          savedSession.screen === 'PLAYING' ||
+          savedSession.screen === 'SUMMARY'
+        ) {
+          setScreen(savedSession.screen);
+        }
+        if (typeof savedSession.rotation === 'number' && Number.isFinite(savedSession.rotation)) {
+          rotationRef.current = savedSession.rotation;
+          setRotation(savedSession.rotation);
+        }
+        if (Array.isArray(savedSession.usedChallengeIds)) {
+          setUsedChallengeIds(savedSession.usedChallengeIds);
+        }
+        if (Array.isArray(savedSession.history)) {
+          historyRef.current = savedSession.history;
+          setHistory(savedSession.history);
+        }
+        if (savedSession.lastChallenge) {
+          setLastChallenge(savedSession.lastChallenge);
+        }
+      }
+
+      // Store local snapshot of official challenge bank inside IndexedDB for offline durability
+      const bankSnapshot: PersistedChallengeBank = {
+        version: CHALLENGE_BANK_VERSION,
+        challengesByOffice: SAMPLE_CHALLENGES_BY_OFFICE,
+        secondChanceOptions: SECOND_CHANCE_OPTIONS,
+        prizeOutcomes: PRIZE_OUTCOMES,
+        updatedAt: Date.now(),
+      };
+      await savePersistedValue(STORAGE_KEYS.CHALLENGE_BANK, bankSnapshot);
+
+      if (active) {
+        setStorageReady(true);
+      }
+    }
+
+    void hydrateAndSeedOfflineStore();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist sound preference automatically whenever toggled
+  useEffect(() => {
+    if (!storageReady) return;
+    void savePersistedValue<PersistedPreferences>(STORAGE_KEYS.PREFERENCES, {
+      muted,
+      updatedAt: Date.now(),
+    });
+  }, [muted, storageReady]);
+
+  // Persist settled session state (never mid-spin) so refresh/reopen offline resumes cleanly
+  useEffect(() => {
+    if (!storageReady || isSpinning) return;
+    void savePersistedValue<PersistedSession>(STORAGE_KEYS.SESSION, {
+      screen,
+      rotation: rotationRef.current,
+      usedChallengeIds,
+      history,
+      lastChallenge,
+      updatedAt: Date.now(),
+    });
+  }, [history, isSpinning, lastChallenge, rotation, screen, storageReady, usedChallengeIds]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -193,7 +306,7 @@ export default function App() {
         title = result.prize.title;
       }
 
-      return [
+      const next: SpinHistoryEntry[] = [
         ...prev,
         {
           round,
@@ -205,12 +318,15 @@ export default function App() {
           timestamp: Date.now(),
         },
       ];
+      historyRef.current = next;
+      return next;
     });
   }, []);
 
   /**
    * Core physics spin trigger: realistic acceleration, multi-turn coasting,
-   * tactile peg ticks & red flapper deflection, and guaranteed pointer accuracy.
+   * tactile peg ticks & red flapper deflection, session cap enforcement
+   * (max 1 prize, max 2 second chance), and guaranteed pointer accuracy.
    */
   const startSpin = useCallback(() => {
     if (isSpinning) return;
@@ -222,8 +338,39 @@ export default function App() {
     setHighlightSliceIndex(null);
     setIsSpinning(true);
 
+    // Enforce per-session category caps using up-to-date history ref
+    const currentHistory = historyRef.current;
+    const prizeCount = currentHistory.filter(
+      (entry) => entry.categoryId === 'prize'
+    ).length;
+    const secondChanceCount = currentHistory.filter(
+      (entry) => entry.categoryId === 'second_chance'
+    ).length;
+
+    const eligibleSliceIndices = WHEEL_CATEGORIES.map((cat, idx) => ({
+      id: cat.id,
+      idx,
+    }))
+      .filter(({ id }) => {
+        if (id === 'prize' && prizeCount >= MAX_PRIZE_PER_SESSION) {
+          return false;
+        }
+        if (
+          id === 'second_chance' &&
+          secondChanceCount >= MAX_SECOND_CHANCE_PER_SESSION
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map(({ idx }) => idx);
+
     const startRotation = rotationRef.current;
-    const randomTargetSlice = Math.floor(Math.random() * SLICE_COUNT);
+    const pool =
+      eligibleSliceIndices.length > 0
+        ? eligibleSliceIndices
+        : Array.from({ length: SLICE_COUNT }, (_, i) => i);
+    const randomTargetSlice = pool[Math.floor(Math.random() * pool.length)];
     const { targetRotation } = computeTargetRotation(
       startRotation,
       randomTargetSlice,
@@ -307,13 +454,15 @@ export default function App() {
   }, []);
 
   const handleSecondChanceAction = useCallback(
-    (actionType: 'spin_again' | 'retry_previous' | 'random_challenge') => {
+    (
+      actionType: 'spin_again' | 'retry_previous' | 'random_challenge' | 'choose_office',
+      optionId?: string
+    ) => {
       setShowConfetti(false);
 
       if (actionType === 'spin_again') {
         setActiveResult(null);
         setHighlightSliceIndex(null);
-        // Trigger spin cleanly on next frame
         window.setTimeout(() => {
           startSpin();
         }, 120);
@@ -329,6 +478,34 @@ export default function App() {
         });
         soundEngine.playReveal();
         return;
+      }
+
+      // Swap ("تبديل") draws another challenge from the same category when available
+      if (optionId === 'sc-6' && lastChallenge) {
+        const sameCatPool = getChallengesForCategory(lastChallenge.category).filter(
+          (item) => item.id !== lastChallenge.id
+        );
+        const unusedSameCat = sameCatPool.filter(
+          (item) => !usedChallengeIds.includes(item.id)
+        );
+        const pool = unusedSameCat.length > 0 ? unusedSameCat : sameCatPool;
+        if (pool.length > 0) {
+          const chosen = pool[Math.floor(Math.random() * pool.length)];
+          const category = getCategoryById(chosen.category);
+          setUsedChallengeIds((prev) =>
+            unusedSameCat.length > 0 ? [...prev, chosen.id] : [...prev]
+          );
+          setLastChallenge(chosen);
+          const swapResult: SpinResultPayload = {
+            kind: 'challenge',
+            category,
+            challenge: chosen,
+          };
+          recordHistory(swapResult);
+          setActiveResult(swapResult);
+          soundEngine.playReveal();
+          return;
+        }
       }
 
       // random_challenge fallback or direct pick
@@ -364,6 +541,37 @@ export default function App() {
     ]
   );
 
+  const handleChooseOfficeChallenge = useCallback(
+    (office: OfficeId) => {
+      setShowConfetti(false);
+      const officePool = getChallengesForOffice(office);
+      if (officePool.length === 0) {
+        handleCloseModalAndSpinReady();
+        return;
+      }
+      const unused = officePool.filter(
+        (item) => !usedChallengeIds.includes(item.id)
+      );
+      const eligible = unused.length > 0 ? unused : officePool;
+      const chosen = eligible[Math.floor(Math.random() * eligible.length)];
+      const category = getCategoryById(chosen.category);
+
+      setUsedChallengeIds((prev) =>
+        unused.length > 0 ? [...prev, chosen.id] : [...prev]
+      );
+      setLastChallenge(chosen);
+      const chosenResult: SpinResultPayload = {
+        kind: 'challenge',
+        category,
+        challenge: chosen,
+      };
+      recordHistory(chosenResult);
+      setActiveResult(chosenResult);
+      soundEngine.playReveal();
+    },
+    [handleCloseModalAndSpinReady, recordHistory, usedChallengeIds]
+  );
+
   const handleStartGame = useCallback(() => {
     soundEngine.unlock();
     setScreen('PLAYING');
@@ -383,6 +591,7 @@ export default function App() {
     setActiveResult(null);
     setShowConfetti(false);
     setHighlightSliceIndex(null);
+    historyRef.current = [];
     setHistory([]);
     setUsedChallengeIds([]);
     setLastChallenge(null);
@@ -407,23 +616,31 @@ export default function App() {
 
   if (screen === 'WELCOME') {
     return (
-      <WelcomeScreen
-        onStart={handleStartGame}
-        muted={muted}
-        onToggleMute={handleToggleMute}
-        isLandscape={isLandscape}
-        isShortViewport={isShortViewport}
-      />
+      <>
+        <WelcomeScreen
+          onStart={handleStartGame}
+          muted={muted}
+          onToggleMute={handleToggleMute}
+          isLandscape={isLandscape}
+          isShortViewport={isShortViewport}
+        />
+        <NetworkStatusBadge />
+        <SWUpdateToast isBusy={false} />
+      </>
     );
   }
 
   if (screen === 'SUMMARY') {
     return (
-      <SessionSummary
-        history={history}
-        onPlayAgain={handleRestartSession}
-        onGoHome={handleGoHome}
-      />
+      <>
+        <SessionSummary
+          history={history}
+          onPlayAgain={handleRestartSession}
+          onGoHome={handleGoHome}
+        />
+        <NetworkStatusBadge />
+        <SWUpdateToast isBusy={false} />
+      </>
     );
   }
 
@@ -463,6 +680,8 @@ export default function App() {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          <PWAInstallButton compact />
+
           <button
             type="button"
             onClick={handleToggleMute}
@@ -615,12 +834,26 @@ export default function App() {
       {/* Category Result / Challenge Modal */}
       {activeResult && (
         <ChallengeModal
+          key={
+            activeResult.kind === 'challenge'
+              ? activeResult.challenge.id
+              : activeResult.kind === 'second_chance'
+                ? activeResult.option.id
+                : activeResult.kind === 'prize'
+                  ? activeResult.prize.id
+                  : 'empty'
+          }
           result={activeResult}
           onSpinAgain={handleCloseModalAndSpinReady}
           onEndGame={handleEndGame}
           onSecondChanceAction={handleSecondChanceAction}
+          onChooseOfficeChallenge={handleChooseOfficeChallenge}
         />
       )}
+
+      {/* Subtle Live Network Connectivity Badge & Safe SW Updater */}
+      <NetworkStatusBadge />
+      <SWUpdateToast isBusy={isSpinning} />
     </div>
   );
 }

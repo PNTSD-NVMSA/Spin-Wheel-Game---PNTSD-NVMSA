@@ -11,6 +11,8 @@ export const OFFICE_META: Record<
   {
     code: OfficeId;
     label: string;
+    arabicName: string;
+    englishName: string;
     color: string;
     softBg: string;
     textColor: string;
@@ -19,6 +21,8 @@ export const OFFICE_META: Record<
   PSD: {
     code: 'PSD',
     label: 'مكتب PSD',
+    arabicName: 'دعم المشاريع',
+    englishName: 'Projects Support Division',
     color: '#0369A1',
     softBg: '#E0F2FE',
     textColor: '#0C4A6E',
@@ -26,6 +30,8 @@ export const OFFICE_META: Record<
   TSD: {
     code: 'TSD',
     label: 'مكتب TSD',
+    arabicName: 'دعم التدريب',
+    englishName: 'Training Support Division',
     color: '#0F766E',
     softBg: '#CCFBF1',
     textColor: '#134E4A',
@@ -33,6 +39,8 @@ export const OFFICE_META: Record<
   PNTSD: {
     code: 'PNTSD',
     label: 'مكتب PNTSD',
+    arabicName: 'النشر والتقنيات الحديثة',
+    englishName: 'Publication and New Technology Support Division',
     color: '#6D28D9',
     softBg: '#EDE9FE',
     textColor: '#4C1D95',

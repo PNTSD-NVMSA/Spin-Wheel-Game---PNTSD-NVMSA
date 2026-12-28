@@ -2,6 +2,7 @@ import React from 'react';
 import { Play, Volume2, VolumeX } from 'lucide-react';
 import { WheelSVG } from './WheelSVG';
 import { NvmsaLogo } from './NvmsaLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 import { OFFICES } from '../data/categories';
 
 interface WelcomeScreenProps {
@@ -22,17 +23,20 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   return (
     <div className="stage-backdrop relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden">
       {/* Minimal top strip featuring the NVMSA logo */}
-      <header className="flex w-full shrink-0 items-center justify-between px-4 py-2.5 sm:px-6 sm:py-3">
+      <header className="flex w-full shrink-0 items-center justify-between gap-2 px-4 py-2.5 sm:px-6 sm:py-3">
         <NvmsaLogo heightClass={isShortViewport ? 'h-9' : 'h-11 sm:h-13'} />
-        <button
-          type="button"
-          onClick={onToggleMute}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#52509C] shadow-sm ring-1 ring-[#D7D6EB] transition hover:bg-[#EFEEF8] hover:text-[#413F82] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52509C]"
-          aria-label={muted ? 'تفعيل الصوت' : 'كتم الصوت'}
-          title={muted ? 'تفعيل الصوت' : 'كتم الصوت'}
-        >
-          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#52509C] shadow-sm ring-1 ring-[#D7D6EB] transition hover:bg-[#EFEEF8] hover:text-[#413F82] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#52509C]"
+            aria-label={muted ? 'تفعيل الصوت' : 'كتم الصوت'}
+            title={muted ? 'تفعيل الصوت' : 'كتم الصوت'}
+          >
+            {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+          </button>
+        </div>
       </header>
 
       {/* Main Welcome Content — intelligently adapts between Portrait and Landscape */}
